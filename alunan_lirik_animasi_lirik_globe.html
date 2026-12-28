@@ -1,0 +1,2470 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Alunan Lirik — Animasi Lirik &amp; Globe</title>
+
+  <!-- Font Inter untuk tipografi yang bersih dan mudah dibaca -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            twilight: {
+              950: '#070b14',
+              900: '#0c1324',
+              800: '#14203b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Three.js untuk render setengah globe 3D berputar (dengan fallback 2D Canvas otomatis) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Tone.js untuk musik ambient lo-fi lembut pada Mode Demo (tanpa URL audio eksternal) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+  <style>
+    /* =====================================================================
+       GAYA KUSTOM & ANIMASI ATMOSFERIK
+       ===================================================================== */
+    :root {
+      color-scheme: dark;
+      --accent-sky: #7dd3fc;
+      --accent-warm: #fcd39c;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #070b14;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Latar langit senja/malam berlapis dengan cahaya lembut berdenyut */
+    .sky-backdrop {
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 108%, rgba(56, 189, 248, 0.22) 0%, rgba(30, 58, 138, 0.14) 38%, transparent 72%),
+        radial-gradient(circle at 18% 20%, rgba(129, 140, 248, 0.13) 0%, transparent 45%),
+        radial-gradient(circle at 82% 28%, rgba(251, 191, 36, 0.08) 0%, transparent 40%),
+        linear-gradient(180deg, #060a14 0%, #0b1426 48%, #101e38 82%, #0c1a33 100%);
+    }
+
+    /* Aurora ambient halus yang bernapas mengikuti pemutaran */
+    .ambient-orb {
+      animation: ambientFloat 12s ease-in-out infinite alternate;
+    }
+    .ambient-orb-2 {
+      animation: ambientFloat 16s ease-in-out infinite alternate-reverse;
+    }
+    @keyframes ambientFloat {
+      0% { transform: translate(-4%, -3%) scale(1); opacity: 0.5; }
+      50% { transform: translate(3%, 2%) scale(1.08); opacity: 0.78; }
+      100% { transform: translate(-2%, 4%) scale(0.96); opacity: 0.55; }
+    }
+
+    /* Masker gradasi vertikal agar lirik memudar lembut di atas & bawah */
+    .lyrics-mask {
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.85) 16%, #000 32%, #000 72%, rgba(0, 0, 0, 0.55) 88%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.85) 16%, #000 32%, #000 72%, rgba(0, 0, 0, 0.55) 88%, transparent 100%);
+    }
+
+    /* Hilangkan scrollbar bawaan pada area lirik agar terlihat rapi */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Transisi sinematik per baris lirik */
+    .lyric-line {
+      transition:
+        transform 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.45s ease,
+        filter 0.45s ease,
+        color 0.4s ease;
+      transform-origin: center center;
+      will-change: transform, opacity, filter;
+    }
+
+    .lyric-line.past {
+      opacity: 0.28;
+      transform: scale(0.92) translateY(-4px);
+      filter: blur(0.8px);
+      color: #cbd5e1;
+    }
+
+    .lyric-line.upcoming {
+      opacity: 0.38;
+      transform: scale(0.94) translateY(4px);
+      filter: blur(0.6px);
+      color: #cbd5e1;
+    }
+
+    .lyric-line.near {
+      opacity: 0.58;
+      transform: scale(0.97);
+      filter: blur(0.2px);
+      color: #e2e8f0;
+    }
+
+    .lyric-line.active {
+      opacity: 1;
+      transform: scale(1.06);
+      filter: blur(0px);
+      text-shadow: 0 0 28px rgba(125, 211, 252, 0.38), 0 4px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Efek kilau sapuan karaoke pada baris lirik aktif */
+    .lyric-fill-text {
+      background-image: linear-gradient(
+        90deg,
+        #ffffff 0%,
+        #e0f2fe var(--line-progress, 0%),
+        rgba(226, 232, 240, 0.58) calc(var(--line-progress, 0%) + 10%),
+        rgba(226, 232, 240, 0.48) 100%
+      );
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    /* Putaran halus piringan vinyl kecil di sampul lagu */
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .vinyl-spin {
+      animation: spinSlow 9s linear infinite;
+    }
+    .vinyl-paused {
+      animation-play-state: paused;
+    }
+
+    /* Titik bernapas untuk jeda instrumen */
+    @keyframes dotPulse {
+      0%, 100% { transform: translateY(0) scale(0.85); opacity: 0.4; }
+      50% { transform: translateY(-4px) scale(1.18); opacity: 1; }
+    }
+    .inst-dot {
+      animation: dotPulse 1.4s ease-in-out infinite;
+    }
+    .inst-dot:nth-child(2) { animation-delay: 0.2s; }
+    .inst-dot:nth-child(3) { animation-delay: 0.4s; }
+
+    /* Slider progres tipis dan rapi */
+    input[type="range"].scrubber {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].scrubber::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        #7dd3fc 0%,
+        #bae6fd var(--seek-pct, 0%),
+        rgba(148, 163, 184, 0.26) var(--seek-pct, 0%)
+      );
+    }
+    input[type="range"].scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: #f8fafc;
+      margin-top: -4px;
+      box-shadow: 0 0 12px rgba(125, 211, 252, 0.75);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].scrubber:hover::-webkit-slider-thumb {
+      transform: scale(1.22);
+    }
+    input[type="range"].scrubber::-moz-range-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.26);
+    }
+    input[type="range"].scrubber::-moz-range-progress {
+      height: 4px;
+      border-radius: 999px;
+      background: #7dd3fc;
+    }
+    input[type="range"].scrubber::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border: none;
+      border-radius: 999px;
+      background: #f8fafc;
+      box-shadow: 0 0 12px rgba(125, 211, 252, 0.75);
+    }
+
+    /* Animasi radar pindai perangkat */
+    @keyframes radarPing {
+      0% { transform: scale(0.9); opacity: 0.9; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+    .radar-ring {
+      animation: radarPing 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+
+    /* Ketinggian area bawah adaptif agar tetap proporsional di layar pendek */
+    .horizon-stage {
+      height: clamp(160px, 28vh, 248px);
+    }
+    @media (max-height: 620px) {
+      .horizon-stage {
+        height: 132px;
+      }
+    }
+
+    /* Pesawat kertas SVG mengambang halus */
+    #paper-plane-el {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: clamp(42px, 5vw, 56px);
+      height: auto;
+      pointer-events: none;
+      transform-origin: center center;
+      filter: drop-shadow(0 6px 14px rgba(125, 211, 252, 0.42));
+      will-change: transform, opacity;
+      z-index: 25;
+    }
+
+    /* Canvas globe & bintang */
+    #globe-canvas, #globe-fallback-canvas, #stars-canvas, #trail-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="sky-backdrop select-none">
+
+  <!-- Lapisan Bintang Halus di Seluruh Layar -->
+  <canvas id="stars-canvas" class="fixed inset-0 pointer-events-none z-0"></canvas>
+
+  <!-- Cahaya Aurora Dekoratif -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <div class="ambient-orb absolute -top-24 -left-16 w-[55vw] h-[55vw] max-w-[520px] max-h-[520px] rounded-full bg-indigo-500/15 blur-[95px]"></div>
+    <div class="ambient-orb-2 absolute top-12 -right-20 w-[48vw] h-[48vw] max-w-[460px] max-h-[460px] rounded-full bg-sky-400/12 blur-[90px]"></div>
+  </div>
+
+  <!-- Input File Audio Lokal Tersembunyi -->
+  <input id="local-audio-input" type="file" accept="audio/*" class="hidden" />
+
+  <!-- =====================================================================
+       TATA LETAK UTAMA (FULL HEIGHT, BEBAS SCROLL HORIZONTAL)
+       ===================================================================== -->
+  <div class="relative z-10 h-[100dvh] w-full flex flex-col justify-between overflow-hidden">
+
+    <!-- 1. HEADER ATAS (RINGKAS & ELEGAN) -->
+    <header class="shrink-0 w-full px-3 sm:px-6 pt-3 sm:pt-4 pb-2 flex items-center justify-between gap-2 max-w-5xl mx-auto">
+      <!-- Identitas Web -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-400/25 to-indigo-500/25 border border-white/15 flex items-center justify-center shadow-lg shadow-sky-900/20 shrink-0">
+          <!-- Ikon mini gelombang + pesawat -->
+          <svg viewBox="0 0 24 24" class="w-5 h-5 text-sky-200" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 2L11 13" />
+            <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 leading-tight truncate">
+            Alunan Lirik
+          </h1>
+          <!-- Status Deteksi Perangkat -->
+          <button id="btn-status-pill" type="button" class="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-300/85 hover:text-sky-200 transition truncate max-w-[180px] sm:max-w-[290px]" title="Klik untuk cek sumber media">
+            <span class="relative flex h-2 w-2 shrink-0">
+              <span id="status-ping" class="radar-ring absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+              <span id="status-dot" class="relative inline-flex rounded-full h-2 w-2 bg-sky-400"></span>
+            </span>
+            <span id="status-text" class="truncate">Memindai pemutar media...</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tombol Aksi Kanan -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Toggle Musik Demo (Tone.js) -->
+        <button id="btn-synth-toggle" type="button" class="p-2.5 rounded-2xl bg-white/5 hover:bg-white/12 border border-white/10 text-slate-300 hover:text-white transition active:scale-95" title="Nyalakan/matikan musik ambient Mode Demo">
+          <svg id="icon-audio-off" viewBox="0 0 24 24" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+          <svg id="icon-audio-on" viewBox="0 0 24 24" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-sky-300" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+        </button>
+
+        <!-- Tombol Sumber / Deteksi Perangkat -->
+        <button id="btn-open-source" type="button" class="p-2.5 sm:px-3.5 sm:py-2 rounded-2xl bg-white/5 hover:bg-white/12 border border-white/10 text-slate-200 transition active:scale-95 flex items-center gap-2 text-xs font-medium" title="Deteksi perangkat, file lokal & Spotify">
+          <svg viewBox="0 0 24 24" class="w-4 h-4 text-sky-300 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9" />
+            <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5" />
+            <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19" />
+          </svg>
+          <span class="hidden sm:inline">Sumber</span>
+        </button>
+
+        <!-- Tombol Cari Lirik dari Internet -->
+        <button id="btn-open-search" type="button" class="p-2.5 sm:px-4 sm:py-2 rounded-2xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/30 text-sky-100 transition active:scale-95 flex items-center gap-2 text-xs font-semibold shadow-lg shadow-sky-900/25" title="Cari lirik dari internet (Shortcut: /)">
+          <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <span class="hidden sm:inline">Cari Lagu</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Banner Info Singkat (muncul halus setelah pemindaian awal selesai) -->
+    <div id="device-hint-bar" class="hidden shrink-0 px-3 sm:px-6 max-w-2xl mx-auto w-full mb-1">
+      <div class="rounded-2xl bg-slate-900/70 backdrop-blur-md border border-sky-200/15 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-300 shadow-xl">
+        <span id="hint-message" class="flex-1 min-w-[180px] leading-snug">
+          Browser membatasi baca aplikasi lain secara otomatis. Pilih lagu, unggah audio lokal, atau hubungkan Spotify.
+        </span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="hint-btn-file" type="button" class="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-medium transition">
+            File Lokal
+          </button>
+          <button id="hint-btn-search" type="button" class="px-2.5 py-1 rounded-xl bg-sky-400/25 hover:bg-sky-400/35 text-sky-100 font-medium transition">
+            Cari Lirik
+          </button>
+          <button id="hint-btn-close" type="button" class="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Tutup pemberitahuan">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. PANGGUNG TENGAH: INFO LAGU + ANIMASI LIRIK + KONTROL RINGKAS -->
+    <main class="flex-1 min-h-0 flex flex-col items-center justify-center w-full max-w-4xl mx-auto px-4 sm:px-8">
+
+      <!-- Kartu Mini Lagu yang Sedang Diputar -->
+      <div class="shrink-0 flex items-center gap-3 mb-2 sm:mb-3 px-3 py-1.5 rounded-full bg-white/[0.045] backdrop-blur-md border border-white/10 max-w-full">
+        <!-- Sampul Vinyl SVG -->
+        <div id="cover-disc" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-sky-300 via-indigo-400 to-slate-900 p-[2px] shrink-0 vinyl-spin shadow-md shadow-sky-900/40 relative">
+          <div class="w-full h-full rounded-full bg-slate-950/90 flex items-center justify-center overflow-hidden">
+            <svg viewBox="0 0 40 40" class="w-full h-full">
+              <defs>
+                <radialGradient id="vinylGrad" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.9" />
+                  <stop offset="32%" stop-color="#1e293b" />
+                  <stop offset="100%" stop-color="#090d16" />
+                </radialGradient>
+              </defs>
+              <circle cx="20" cy="20" r="19" fill="url(#vinylGrad)" />
+              <circle cx="20" cy="20" r="14" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="0.8" />
+              <circle cx="20" cy="20" r="10" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="0.8" />
+              <circle cx="20" cy="20" r="5" fill="#7dd3fc" />
+              <circle cx="20" cy="20" r="2" fill="#070b14" />
+            </svg>
+          </div>
+          <!-- Cover gambar Spotify bila tersedia -->
+          <img id="cover-image" src="" alt="Sampul Lagu" class="hidden absolute inset-0 w-full h-full rounded-full object-cover" onerror="this.classList.add('hidden')" />
+        </div>
+
+        <div class="min-w-0 pr-1">
+          <p id="track-title" class="text-xs sm:text-sm font-semibold text-white truncate max-w-[200px] sm:max-w-[340px]">
+            Pesawat Kertas di Atas Bumi
+          </p>
+          <div class="flex items-center gap-1.5 text-[10px] sm:text-xs text-slate-300/80 truncate">
+            <span id="track-artist" class="truncate max-w-[140px] sm:max-w-[220px]">Alunan Studio</span>
+            <span class="opacity-40">•</span>
+            <span id="track-badge" class="text-sky-300/90 font-medium shrink-0">Lirik Tersinkron</span>
+          </div>
+        </div>
+
+        <!-- Tombol Salin Lirik -->
+        <button id="btn-copy-lyrics" type="button" class="p-1.5 rounded-full hover:bg-white/10 text-slate-400 hover:text-sky-200 transition shrink-0" title="Salin teks lirik">
+          <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Area Animasi Lirik Utama -->
+      <div class="relative flex-1 min-h-0 w-full">
+        <!-- Viewport Scroll Lirik dengan Efek Masking -->
+        <div id="lyrics-viewport" class="lyrics-mask no-scrollbar w-full h-full overflow-y-auto px-2 sm:px-6 text-center scroll-smooth">
+          <div id="lyrics-container" class="flex flex-col items-center gap-4 sm:gap-5 py-[38%]">
+            <!-- Baris lirik di-render secara dinamis oleh JavaScript -->
+          </div>
+        </div>
+
+        <!-- Tombol Kembali Ikuti Lirik (muncul jika pengguna scroll manual) -->
+        <button id="btn-resume-follow" type="button" class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-sky-500/30 hover:bg-sky-500/45 backdrop-blur-md border border-sky-200/30 text-[11px] font-medium text-sky-100 shadow-lg transition">
+          ↓ Ikuti lirik aktif
+        </button>
+      </div>
+
+      <!-- Kontrol Pemutar Minimalis -->
+      <div class="shrink-0 w-full max-w-lg mx-auto mt-1 sm:mt-2 px-1">
+        <!-- Progress Bar & Waktu -->
+        <div class="flex items-center gap-2.5 text-[10px] sm:text-[11px] text-slate-400 tabular-nums">
+          <span id="time-current" class="w-9 text-right">0:00</span>
+          <input id="progress-scrubber" type="range" min="0" max="100" step="0.1" value="0" class="scrubber flex-1" aria-label="Posisi lagu" />
+          <span id="time-duration" class="w-9">1:40</span>
+        </div>
+
+        <!-- Tombol Putar, Geser & Offset Sinkronisasi -->
+        <div class="flex items-center justify-between mt-1.5 px-1">
+          <!-- Geser offset sinkronisasi (berguna saat mengikuti lagu di perangkat lain) -->
+          <div class="flex items-center gap-1" title="Geser kecepatan lirik jika kurang pas">
+            <button id="btn-offset-minus" type="button" class="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/12 text-[10px] text-slate-300 transition active:scale-95">-0.5d</button>
+            <span id="offset-label" class="text-[10px] text-slate-400 w-9 text-center tabular-nums">0.0d</span>
+            <button id="btn-offset-plus" type="button" class="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/12 text-[10px] text-slate-300 transition active:scale-95">+0.5d</button>
+          </div>
+
+          <!-- Kontrol Tengah -->
+          <div class="flex items-center gap-2 sm:gap-3">
+            <button id="btn-rewind" type="button" class="p-2 rounded-full hover:bg-white/10 text-slate-300 hover:text-white transition active:scale-90" title="Mundur 5 detik">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 19 2 12 11 5 11 19" />
+                <polygon points="22 19 13 12 22 5 22 19" />
+              </svg>
+            </button>
+
+            <button id="btn-play-pause" type="button" class="w-10 h-10 rounded-full bg-slate-100 hover:bg-white text-slate-950 flex items-center justify-center shadow-lg shadow-sky-400/25 transition active:scale-90" title="Putar / Jeda (Spasi)">
+              <svg id="icon-play" viewBox="0 0 24 24" class="w-4 h-4 ml-0.5 hidden" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3" />
+              </svg>
+              <svg id="icon-pause" viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </svg>
+            </button>
+
+            <button id="btn-forward" type="button" class="p-2 rounded-full hover:bg-white/10 text-slate-300 hover:text-white transition active:scale-90" title="Maju 5 detik">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 19 22 12 13 5 13 19" />
+                <polygon points="2 19 11 12 2 5 2 19" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Tombol Ulang / Loop -->
+          <button id="btn-loop-toggle" type="button" class="p-1.5 px-2.5 rounded-lg bg-sky-400/15 text-sky-300 border border-sky-300/20 text-[10px] font-medium flex items-center gap-1 transition active:scale-95" title="Ulang lagu otomatis">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="17 1 21 5 17 9" />
+              <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+              <polyline points="7 23 3 19 7 15" />
+              <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+            </svg>
+            <span class="hidden sm:inline">Ulang</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- 3. PANGGUNG BAWAH: ANIMASI PESAWAT KERTAS + SETENGAH GLOBE BERPUTAR -->
+    <section id="horizon-stage" class="horizon-stage shrink-0 relative w-full overflow-hidden cursor-grab active:cursor-grabbing" aria-label="Animasi pesawat kertas terbang di atas setengah globe berputar">
+      <!-- Cahaya horizon tipis menyambungkan langit dan globe -->
+      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-sky-500/12 via-sky-400/5 to-transparent z-0"></div>
+
+      <!-- Canvas Setengah Globe 3D (Three.js) -->
+      <canvas id="globe-canvas" class="relative z-10"></canvas>
+      <!-- Canvas Fallback 2D (aktif otomatis bila WebGL tidak tersedia) -->
+      <canvas id="globe-fallback-canvas" class="hidden absolute inset-0 z-10"></canvas>
+
+      <!-- Canvas Jejak Angin Pesawat Kertas (Looping Ribbon) -->
+      <canvas id="trail-canvas" class="pointer-events-none absolute inset-0 z-20"></canvas>
+
+      <!-- Aset Inline SVG Pesawat Kertas Terlipat 3D -->
+      <svg id="paper-plane-el" viewBox="0 0 64 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="wingTop" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="100%" stop-color="#dbeafe" />
+          </linearGradient>
+          <linearGradient id="wingBottom" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#cbd5e1" />
+            <stop offset="100%" stop-color="#93c5fd" />
+          </linearGradient>
+          <linearGradient id="innerFold" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#64748b" />
+            <stop offset="100%" stop-color="#475569" />
+          </linearGradient>
+        </defs>
+        <!-- Sayap atas terang -->
+        <polygon points="62,15 3,2 18,19" fill="url(#wingTop)" />
+        <!-- Lipatan tengah berbayang -->
+        <polygon points="62,15 18,19 21,35" fill="url(#innerFold)" />
+        <!-- Lipatan belakang kecil -->
+        <polygon points="21,35 28,24 18,19" fill="#334155" />
+        <!-- Sayap bawah -->
+        <polygon points="62,15 28,24 38,37" fill="url(#wingBottom)" />
+        <!-- Garis tepi lipatan halus -->
+        <polyline points="62,15 18,19 3,2 62,15 38,37 28,24" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="0.9" stroke-linejoin="round" />
+      </svg>
+
+      <!-- Garis horizon halus di paling bawah -->
+      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-sky-300/35 to-transparent z-30"></div>
+    </section>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 1: PENCARIAN LIRIK INTERNET (LRCLIB API)
+       ===================================================================== -->
+  <div id="modal-search" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
+    <div class="w-full max-w-lg rounded-3xl bg-[#0e172a]/95 border border-white/12 shadow-2xl overflow-hidden flex flex-col max-h-[82dvh]">
+      <!-- Header Modal -->
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-white">Cari Lirik dari Internet</h2>
+          <p class="text-[11px] text-slate-400">Sumber terbuka &amp; tersinkronisasi waktu via LRCLIB</p>
+        </div>
+        <button id="btn-close-search" type="button" class="p-2 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Form Pencarian -->
+      <div class="p-4 sm:p-5 space-y-3 overflow-y-auto no-scrollbar">
+        <form id="search-form" class="flex gap-2">
+          <div class="relative flex-1">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input
+              id="search-input"
+              type="text"
+              placeholder="Contoh: Tulus Hati-Hati di Jalan..."
+              class="w-full pl-10 pr-3 py-2.5 rounded-2xl bg-slate-900/90 border border-white/12 focus:border-sky-400/60 focus:outline-none text-sm text-white placeholder-slate-500 transition"
+              autocomplete="off"
+            />
+          </div>
+          <button id="search-submit" type="submit" class="px-4 py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-sm transition active:scale-95 shrink-0">
+            Cari
+          </button>
+        </form>
+
+        <!-- Pilihan Cepat -->
+        <div class="flex flex-wrap gap-1.5 items-center">
+          <span class="text-[10px] text-slate-400 mr-1">Coba cepat:</span>
+          <button type="button" data-quick="Hati-Hati di Jalan Tulus" class="quick-chip px-2.5 py-1 rounded-full bg-white/5 hover:bg-sky-400/20 border border-white/10 text-[11px] text-slate-300 hover:text-sky-100 transition">Hati-Hati di Jalan</button>
+          <button type="button" data-quick="Evaluasi Hindia" class="quick-chip px-2.5 py-1 rounded-full bg-white/5 hover:bg-sky-400/20 border border-white/10 text-[11px] text-slate-300 hover:text-sky-100 transition">Evaluasi</button>
+          <button type="button" data-quick="Komang Raim Laode" class="quick-chip px-2.5 py-1 rounded-full bg-white/5 hover:bg-sky-400/20 border border-white/10 text-[11px] text-slate-300 hover:text-sky-100 transition">Komang</button>
+          <button type="button" data-quick="Yellow Coldplay" class="quick-chip px-2.5 py-1 rounded-full bg-white/5 hover:bg-sky-400/20 border border-white/10 text-[11px] text-slate-300 hover:text-sky-100 transition">Yellow</button>
+          <button type="button" data-quick="Glimpse of Us Joji" class="quick-chip px-2.5 py-1 rounded-full bg-white/5 hover:bg-sky-400/20 border border-white/10 text-[11px] text-slate-300 hover:text-sky-100 transition">Glimpse of Us</button>
+        </div>
+
+        <!-- Status & Daftar Hasil -->
+        <div id="search-status" class="text-xs text-slate-400 py-2 hidden"></div>
+        <div id="search-results" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 2: SUMBER PEMUTAR & DETEKSI PERANGKAT
+       ===================================================================== -->
+  <div id="modal-source" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
+    <div class="w-full max-w-lg rounded-3xl bg-[#0e172a]/95 border border-white/12 shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-white">Deteksi Media Perangkat</h2>
+          <p class="text-[11px] text-slate-400">Pilih cara menyinkronkan lagu yang sedang kamu dengar</p>
+        </div>
+        <button id="btn-close-source" type="button" class="p-2 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-3.5 overflow-y-auto no-scrollbar text-xs">
+        <!-- Info Keamanan Browser -->
+        <div class="rounded-2xl bg-sky-500/10 border border-sky-400/20 p-3.5 text-slate-200 leading-relaxed">
+          <p class="font-semibold text-sky-200 mb-1">Mengapa browser tidak membaca Spotify/YouTube otomatis?</p>
+          <p class="text-[11px] text-slate-300/90">
+            Demi privasi pengguna, semua browser memblokir situs web agar tidak mengintip aplikasi lain di perangkat. Namun kamu tetap bisa menyinkronkan lagu lewat tiga cara mudah di bawah ini:
+          </p>
+        </div>
+
+        <!-- Opsi 1: Putar File Audio Lokal -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h3 class="font-semibold text-slate-100">1. Putar File Audio Lokal</h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">Pilih MP3/M4A/WAV. Nama file otomatis dipakai mencari lirik tersinkron di internet.</p>
+          </div>
+          <button id="btn-pick-local-audio" type="button" class="px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white font-medium shrink-0 transition active:scale-95">
+            Pilih File
+          </button>
+        </div>
+
+        <!-- Opsi 2: Hubungkan Spotify Live (Access Token Opsional) -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="font-semibold text-slate-100 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+                2. Sinkron Spotify Live (Opsional)
+              </h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">
+                Tempel Spotify OAuth Token (<code class="text-sky-300">user-read-currently-playing</code>) untuk otomatis mendeteksi lagu yang sedang diputar di HP/laptopmu secara real-time.
+              </p>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <input
+              id="spotify-token-input"
+              type="password"
+              placeholder="Tempel Spotify Access Token..."
+              class="flex-1 px-3 py-2 rounded-xl bg-slate-900/90 border border-white/12 focus:border-emerald-400/60 focus:outline-none text-xs text-white placeholder-slate-500"
+            />
+            <button id="btn-connect-spotify" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/85 hover:bg-emerald-400 text-slate-950 font-semibold shrink-0 transition active:scale-95">
+              Hubungkan
+            </button>
+          </div>
+          <div class="flex items-center justify-between text-[10px]">
+            <span id="spotify-status-note" class="text-slate-400">Belum terhubung. Token hanya disimpan di browser ini.</span>
+            <button id="btn-disconnect-spotify" type="button" class="hidden text-rose-300 hover:text-rose-200 underline">
+              Putuskan
+            </button>
+          </div>
+        </div>
+
+        <!-- Opsi 3: Deteksi Ulang & Mode Demo -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-semibold text-slate-100">3. Pindai Ulang / Mode Demo</h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">Periksa kembali status pemutar atau kembali ke lagu bawaan.</p>
+          </div>
+          <div class="flex gap-2 shrink-0">
+            <button id="btn-rescan-device" type="button" class="px-3 py-2 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/30 text-sky-100 font-medium transition active:scale-95">
+              Pindai Ulang
+            </button>
+            <button id="btn-load-demo" type="button" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-medium transition active:scale-95">
+              Mode Demo
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notifikasi Ringan (menggantikan alert()) -->
+  <div id="toast-container" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 px-4 w-full max-w-sm"></div>
+
+  <!-- =====================================================================
+       LOGIKA UTAMA APLIKASI
+       ===================================================================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* -------------------------------------------------------------------
+         1. LAGU DEMO BAWAAN (KARYA ORISINAL — TANPA LIRIK BERHAK CIPTA)
+         ------------------------------------------------------------------- */
+      const DEMO_TRACK = {
+        title: 'Pesawat Kertas di Atas Bumi',
+        artist: 'Alunan Studio',
+        album: 'Mode Demo Malam',
+        duration: 100,
+        source: 'demo',
+        synced: true,
+        coverUrl: '',
+        lines: [
+          { time: 0.0, text: '♪', instrumental: true },
+          { time: 3.0, text: 'Lampu kota mulai redup di balik jendela' },
+          { time: 7.8, text: 'Nada pelan mengalir temani malam ini' },
+          { time: 12.6, text: 'Kumasang lagu, biarkan sunyi bernyanyi' },
+          { time: 17.4, text: 'Menghitung bintang yang diam di ujung langit' },
+          { time: 22.4, text: 'Selembar kertas kulipat menjadi sayap kecil' },
+          { time: 27.2, text: 'Kubisikkan doa agar terbang melampaui awan' },
+          { time: 32.2, text: 'Melintasi garis waktu yang tak pernah berhenti' },
+          { time: 37.2, text: 'Mengelilingi bumi yang terus berputar pelan' },
+          { time: 42.4, text: 'Di bawah sana, lautan menyimpan ribuan cerita' },
+          { time: 47.4, text: 'Di atas sini, lirik menari mengikuti irama' },
+          { time: 52.4, text: 'Tak perlu terburu-buru mengejar hari esok' },
+          { time: 57.4, text: 'Cukup tarik napas dan nikmati detik yang ada' },
+          { time: 62.6, text: 'Angin malam membawa pesan tanpa alamat' },
+          { time: 67.6, text: 'Pesawat kertas terus melaju tanpa lelah' },
+          { time: 72.8, text: 'Biar melodi ini menjadi rumah sementara' },
+          { time: 78.0, text: 'Sampai fajar menyapa hangat di ufuk timur' },
+          { time: 83.4, text: 'Putar lagi, biarkan bumi terus bernyanyi' },
+          { time: 88.8, text: 'Bersama setiap kata yang jatuh di hati kita' },
+          { time: 94.2, text: '♪', instrumental: true }
+        ]
+      };
+
+      /* -------------------------------------------------------------------
+         2. STATE GLOBAL APLIKASI
+         ------------------------------------------------------------------- */
+      const state = {
+        track: cloneTrack(DEMO_TRACK),
+        isPlaying: true,
+        isLooping: true,
+        currentTime: 0,
+        lastTickTs: performance.now(),
+        syncOffset: 0,
+        activeIndex: -1,
+        autoFollow: true,
+        followTimeoutId: null,
+        localAudioEl: null,
+        localObjectUrl: null,
+        // Status Tone.js ambient synth
+        synthEnabled: false,
+        synthInitialized: false,
+        synthLoop: null,
+        synthPad: null,
+        // Spotify token opsional
+        spotifyToken: safeGetStorage('alunan_spotify_token') || '',
+        spotifyPollTimer: null,
+        spotifyTrackId: null,
+        // Metrik globe agar pesawat kertas selalu terbang tepat di atas kutub utara globe
+        globeRadiusPx: 140,
+        globeBottomOffsetPx: 0
+      };
+
+      /* -------------------------------------------------------------------
+         3. REFERENSI ELEMEN DOM
+         ------------------------------------------------------------------- */
+      const dom = {
+        statusPill: document.getElementById('btn-status-pill'),
+        statusPing: document.getElementById('status-ping'),
+        statusDot: document.getElementById('status-dot'),
+        statusText: document.getElementById('status-text'),
+        hintBar: document.getElementById('device-hint-bar'),
+        hintMsg: document.getElementById('hint-message'),
+        coverDisc: document.getElementById('cover-disc'),
+        coverImg: document.getElementById('cover-image'),
+        trackTitle: document.getElementById('track-title'),
+        trackArtist: document.getElementById('track-artist'),
+        trackBadge: document.getElementById('track-badge'),
+        lyricsViewport: document.getElementById('lyrics-viewport'),
+        lyricsContainer: document.getElementById('lyrics-container'),
+        btnResumeFollow: document.getElementById('btn-resume-follow'),
+        scrubber: document.getElementById('progress-scrubber'),
+        timeCurrent: document.getElementById('time-current'),
+        timeDuration: document.getElementById('time-duration'),
+        btnPlayPause: document.getElementById('btn-play-pause'),
+        iconPlay: document.getElementById('icon-play'),
+        iconPause: document.getElementById('icon-pause'),
+        btnRewind: document.getElementById('btn-rewind'),
+        btnForward: document.getElementById('btn-forward'),
+        btnLoop: document.getElementById('btn-loop-toggle'),
+        btnOffsetMinus: document.getElementById('btn-offset-minus'),
+        btnOffsetPlus: document.getElementById('btn-offset-plus'),
+        offsetLabel: document.getElementById('offset-label'),
+        btnSynth: document.getElementById('btn-synth-toggle'),
+        iconAudioOff: document.getElementById('icon-audio-off'),
+        iconAudioOn: document.getElementById('icon-audio-on'),
+        btnCopyLyrics: document.getElementById('btn-copy-lyrics'),
+        // Modal pencarian
+        modalSearch: document.getElementById('modal-search'),
+        searchForm: document.getElementById('search-form'),
+        searchInput: document.getElementById('search-input'),
+        searchStatus: document.getElementById('search-status'),
+        searchResults: document.getElementById('search-results'),
+        // Modal sumber perangkat
+        modalSource: document.getElementById('modal-source'),
+        localFileInput: document.getElementById('local-audio-input'),
+        spotifyInput: document.getElementById('spotify-token-input'),
+        spotifyNote: document.getElementById('spotify-status-note'),
+        btnDisconnectSpotify: document.getElementById('btn-disconnect-spotify'),
+        // Animasi bawah
+        horizonStage: document.getElementById('horizon-stage'),
+        starsCanvas: document.getElementById('stars-canvas'),
+        globeCanvas: document.getElementById('globe-canvas'),
+        globeFallback: document.getElementById('globe-fallback-canvas'),
+        trailCanvas: document.getElementById('trail-canvas'),
+        paperPlaneEl: document.getElementById('paper-plane-el'),
+        toastContainer: document.getElementById('toast-container')
+      };
+
+      /* -------------------------------------------------------------------
+         4. UTILITAS UMUM
+         ------------------------------------------------------------------- */
+      function cloneTrack(t) {
+        return {
+          ...t,
+          lines: t.lines.map(line => ({ ...line }))
+        };
+      }
+
+      function safeGetStorage(key) {
+        try {
+          return localStorage.getItem(key);
+        } catch (err) {
+          return null;
+        }
+      }
+
+      function safeSetStorage(key, val) {
+        try {
+          if (val === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, val);
+        } catch (err) {
+          // Abaikan bila storage diblokir oleh sandbox
+        }
+      }
+
+      function formatTime(sec) {
+        if (!Number.isFinite(sec) || sec < 0) return '0:00';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function setStatus(text, tone = 'sky', scanning = false) {
+        dom.statusText.textContent = text;
+        const toneClasses = {
+          sky: 'bg-sky-400',
+          emerald: 'bg-emerald-400',
+          amber: 'bg-amber-400',
+          rose: 'bg-rose-400'
+        };
+        const c = toneClasses[tone] || toneClasses.sky;
+        dom.statusDot.className = `relative inline-flex rounded-full h-2 w-2 ${c}`;
+        dom.statusPing.className = `radar-ring absolute inline-flex h-full w-full rounded-full ${c} ${scanning ? 'opacity-80' : 'opacity-0'}`;
+      }
+
+      function showToast(message, type = 'info') {
+        const el = document.createElement('div');
+        const palette = {
+          info: 'bg-slate-900/90 border-sky-300/25 text-slate-100',
+          success: 'bg-emerald-950/90 border-emerald-400/35 text-emerald-100',
+          warn: 'bg-amber-950/90 border-amber-400/35 text-amber-100',
+          error: 'bg-rose-950/90 border-rose-400/35 text-rose-100'
+        };
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl border backdrop-blur-md shadow-2xl text-xs font-medium transition-all duration-300 opacity-0 -translate-y-2 text-center ${palette[type] || palette.info}`;
+        el.textContent = message;
+        dom.toastContainer.appendChild(el);
+        requestAnimationFrame(() => {
+          el.classList.remove('opacity-0', '-translate-y-2');
+        });
+        setTimeout(() => {
+          el.classList.add('opacity-0', '-translate-y-2');
+          setTimeout(() => el.remove(), 320);
+        }, 2800);
+      }
+
+      // Parser LRC yang mendukung banyak timestamp per baris & pecahan 2/3 digit
+      function parseSyncedLRC(lrcText, fallbackDuration = 180) {
+        if (!lrcText || typeof lrcText !== 'string') return [];
+        const rawLines = lrcText.split(/\r?\n/);
+        const parsed = [];
+        const timeTagRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+
+        for (const raw of rawLines) {
+          const matches = [...raw.matchAll(timeTagRegex)];
+          if (!matches.length) continue;
+          const lyricText = raw.replace(timeTagRegex, '').trim();
+          for (const m of matches) {
+            const min = parseInt(m[1], 10);
+            const sec = parseInt(m[2], 10);
+            let frac = 0;
+            if (m[3]) {
+              frac = parseInt(m[3], 10) / (m[3].length === 3 ? 1000 : m[3].length === 2 ? 100 : 10);
+            }
+            const t = min * 60 + sec + frac;
+            if (Number.isFinite(t)) {
+              parsed.push({
+                time: t,
+                text: lyricText || '♪',
+                instrumental: !lyricText
+              });
+            }
+          }
+        }
+
+        parsed.sort((a, b) => a.time - b.time);
+
+        // Sisipkan intro instrumen jika lirik pertama baru dimulai > 3 detik
+        if (parsed.length && parsed[0].time > 3.2) {
+          parsed.unshift({ time: 0, text: '♪', instrumental: true });
+        }
+
+        // Hapus duplikat instrumen berturut-turut
+        const cleaned = [];
+        for (const item of parsed) {
+          const prev = cleaned[cleaned.length - 1];
+          if (item.instrumental && prev && prev.instrumental) continue;
+          cleaned.push(item);
+        }
+        return cleaned;
+      }
+
+      // Konversi lirik teks biasa menjadi baris berjeda otomatis
+      function parsePlainLyrics(plainText, totalDuration = 180) {
+        if (!plainText || typeof plainText !== 'string') return [];
+        const rows = plainText
+          .split(/\r?\n/)
+          .map(r => r.trim())
+          .filter(Boolean);
+        if (!rows.length) return [];
+        const usable = Math.max(30, totalDuration - 8);
+        const step = usable / rows.length;
+        return rows.map((text, idx) => ({
+          time: Number((3 + idx * step).toFixed(2)),
+          text
+        }));
+      }
+
+      // Membersihkan nama file audio lokal menjadi kueri pencarian bersih
+      function cleanFilenameToQuery(filename) {
+        let base = filename.replace(/\.[^/.]+$/, '');
+        base = base.replace(/^\d{1,3}[\s._-]+/, '');
+        base = base.replace(/[\(\[](official|audio|video|lyric|lyrics|mv|hd|hq|remastered|feat\.?[^)\]]*)[\)\]]/gi, '');
+        base = base.replace(/[_]+/g, ' ');
+        base = base.replace(/\s+/g, ' ').trim();
+        let artist = '';
+        let title = base;
+        if (base.includes(' - ')) {
+          const parts = base.split(' - ');
+          artist = parts[0].trim();
+          title = parts.slice(1).join(' - ').trim();
+        }
+        return {
+          query: artist ? `${artist} ${title}` : title,
+          artist: artist || 'Audio Lokal',
+          title: title || base || 'Lagu Lokal'
+        };
+      }
+
+      /* -------------------------------------------------------------------
+         5. RENDER & ANIMASI LIRIK
+         ------------------------------------------------------------------- */
+      function loadTrack(trackObj, startTime = 0, autoPlay = true) {
+        state.track = cloneTrack(trackObj);
+        state.currentTime = Math.max(0, startTime);
+        state.activeIndex = -1;
+        state.autoFollow = true;
+        dom.btnResumeFollow.classList.add('hidden');
+        state.syncOffset = 0;
+        dom.offsetLabel.textContent = '0.0d';
+
+        dom.trackTitle.textContent = state.track.title || 'Tanpa Judul';
+        dom.trackArtist.textContent = state.track.artist || 'Tidak Diketahui';
+        dom.trackBadge.textContent = state.track.instrumentalOnly
+          ? 'Instrumental'
+          : state.track.synced
+            ? 'Lirik Tersinkron'
+            : 'Gulir Otomatis';
+
+        // Sampul Spotify bila tersedia
+        if (state.track.coverUrl) {
+          dom.coverImg.src = state.track.coverUrl;
+          dom.coverImg.classList.remove('hidden');
+        } else {
+          dom.coverImg.classList.add('hidden');
+        }
+
+        const dur = Math.max(10, Number(state.track.duration) || 120);
+        state.track.duration = dur;
+        dom.scrubber.max = dur;
+        dom.timeDuration.textContent = formatTime(dur);
+
+        // Render seluruh baris lirik ke DOM
+        dom.lyricsContainer.innerHTML = '';
+        state.track.lines.forEach((line, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.index = String(idx);
+          btn.className = 'lyric-line upcoming w-full max-w-2xl px-2 py-1 text-center font-semibold tracking-tight leading-snug text-xl sm:text-3xl md:text-[32px] cursor-pointer focus:outline-none hover:opacity-85';
+
+          if (line.instrumental) {
+            btn.innerHTML = `
+              <span class="inline-flex items-center justify-center gap-2 py-1" aria-label="Instrumen">
+                <span class="inst-dot w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-sky-300/90"></span>
+                <span class="inst-dot w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-sky-200/90"></span>
+                <span class="inst-dot w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-200/90"></span>
+              </span>
+            `;
+          } else {
+            const span = document.createElement('span');
+            span.className = 'lyric-span';
+            span.textContent = line.text;
+            btn.appendChild(span);
+          }
+
+          // Klik baris lirik untuk langsung lompat ke waktu tersebut
+          btn.addEventListener('click', () => {
+            seekTo(line.time);
+            state.autoFollow = true;
+            dom.btnResumeFollow.classList.add('hidden');
+            updateActiveLyric(true);
+          });
+
+          dom.lyricsContainer.appendChild(btn);
+        });
+
+        // Perbarui metadata Media Session milik browser agar muncul rapi di kontrol sistem
+        try {
+          if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: state.track.title,
+              artist: state.track.artist,
+              album: state.track.album || 'Alunan Lirik'
+            });
+          }
+        } catch (err) {
+          // Abaikan jika browser tidak mengizinkan
+        }
+
+        setPlaying(autoPlay);
+        updateProgressUI();
+        updateActiveLyric(true);
+      }
+
+      function setPlaying(playing) {
+        state.isPlaying = Boolean(playing);
+        state.lastTickTs = performance.now();
+        dom.iconPlay.classList.toggle('hidden', state.isPlaying);
+        dom.iconPause.classList.toggle('hidden', !state.isPlaying);
+        dom.coverDisc.classList.toggle('vinyl-paused', !state.isPlaying);
+
+        if (state.localAudioEl && state.track.source === 'local') {
+          if (state.isPlaying) {
+            state.localAudioEl.play().catch(() => {
+              state.isPlaying = false;
+              dom.iconPlay.classList.remove('hidden');
+              dom.iconPause.classList.add('hidden');
+              dom.coverDisc.classList.add('vinyl-paused');
+            });
+          } else {
+            state.localAudioEl.pause();
+          }
+        }
+
+        // Kontrol ambient Tone.js saat Mode Demo aktif
+        if (state.synthInitialized && state.synthEnabled && state.track.source === 'demo') {
+          try {
+            if (state.isPlaying) Tone.Transport.start();
+            else Tone.Transport.pause();
+          } catch (err) { /* abaikan */ }
+        }
+      }
+
+      function seekTo(sec) {
+        const clamped = Math.max(0, Math.min(state.track.duration, sec));
+        state.currentTime = clamped;
+        if (state.localAudioEl && state.track.source === 'local') {
+          try {
+            state.localAudioEl.currentTime = clamped;
+          } catch (err) { /* abaikan */ }
+        }
+        updateProgressUI();
+        updateActiveLyric(true);
+      }
+
+      function updateProgressUI() {
+        const dur = Math.max(1, state.track.duration);
+        const pct = Math.max(0, Math.min(100, (state.currentTime / dur) * 100));
+        dom.scrubber.value = String(state.currentTime);
+        dom.scrubber.style.setProperty('--seek-pct', `${pct.toFixed(2)}%`);
+        dom.timeCurrent.textContent = formatTime(state.currentTime);
+      }
+
+      function updateActiveLyric(forceScroll = false) {
+        const lines = state.track.lines;
+        if (!lines.length) return;
+
+        const effectiveTime = state.currentTime + state.syncOffset;
+        let newIndex = 0;
+        for (let i = 0; i < lines.length; i++) {
+          if (effectiveTime >= lines[i].time) {
+            newIndex = i;
+          } else {
+            break;
+          }
+        }
+
+        const children = dom.lyricsContainer.children;
+        const indexChanged = newIndex !== state.activeIndex;
+        state.activeIndex = newIndex;
+
+        // Perbarui kelas dan progres sapuan karaoke pada baris aktif
+        const activeStart = lines[newIndex].time;
+        const activeEnd = newIndex + 1 < lines.length ? lines[newIndex + 1].time : state.track.duration;
+        const spanDur = Math.max(0.6, activeEnd - activeStart);
+        const lineProgress = Math.max(0, Math.min(100, ((effectiveTime - activeStart) / spanDur) * 100));
+
+        for (let i = 0; i < children.length; i++) {
+          const el = children[i];
+          const textSpan = el.querySelector('.lyric-span');
+          const diff = i - newIndex;
+
+          if (indexChanged || forceScroll) {
+            el.classList.remove('active', 'past', 'upcoming', 'near');
+            if (diff === 0) {
+              el.classList.add('active');
+              if (textSpan) textSpan.classList.add('lyric-fill-text');
+            } else {
+              if (textSpan) textSpan.classList.remove('lyric-fill-text');
+              if (Math.abs(diff) === 1) {
+                el.classList.add('near');
+              } else if (diff < 0) {
+                el.classList.add('past');
+              } else {
+                el.classList.add('upcoming');
+              }
+            }
+          }
+
+          if (diff === 0 && textSpan) {
+            textSpan.style.setProperty('--line-progress', `${lineProgress.toFixed(1)}%`);
+          }
+        }
+
+        // Scroll halus menuju tengah viewport lirik
+        if ((indexChanged || forceScroll) && state.autoFollow && children[newIndex]) {
+          const targetEl = children[newIndex];
+          const viewportHeight = dom.lyricsViewport.clientHeight;
+          const desiredTop = targetEl.offsetTop - (viewportHeight / 2) + (targetEl.offsetHeight / 2);
+          dom.lyricsViewport.scrollTo({
+            top: Math.max(0, desiredTop),
+            behavior: forceScroll ? 'auto' : 'smooth'
+          });
+        }
+      }
+
+      // Loop pemutaran timer utama
+      function tickPlayback(now) {
+        const dt = Math.min(0.25, Math.max(0, (now - state.lastTickTs) / 1000));
+        state.lastTickTs = now;
+
+        if (state.isPlaying) {
+          if (state.localAudioEl && state.track.source === 'local') {
+            if (!state.localAudioEl.paused) {
+              state.currentTime = state.localAudioEl.currentTime || 0;
+              if (Number.isFinite(state.localAudioEl.duration) && state.localAudioEl.duration > 5) {
+                state.track.duration = state.localAudioEl.duration;
+                dom.scrubber.max = state.track.duration;
+                dom.timeDuration.textContent = formatTime(state.track.duration);
+              }
+            }
+          } else {
+            state.currentTime += dt;
+            if (state.currentTime >= state.track.duration) {
+              if (state.isLooping) {
+                state.currentTime = 0;
+                updateActiveLyric(true);
+              } else {
+                state.currentTime = state.track.duration;
+                setPlaying(false);
+              }
+            }
+          }
+
+          updateProgressUI();
+          updateActiveLyric(false);
+        }
+
+        requestAnimationFrame(tickPlayback);
+      }
+
+      /* -------------------------------------------------------------------
+         6. PENCARIAN LIRIK INTERNET (LRCLIB API)
+         ------------------------------------------------------------------- */
+      async function searchLyricsOnline(query) {
+        const cleanQ = (query || '').trim();
+        if (!cleanQ) return [];
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 9500);
+        try {
+          const url = `https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`;
+          const res = await fetch(url, { signal: controller.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const ct = res.headers.get('content-type') || '';
+          if (!ct.includes('application/json')) throw new Error('Respon tidak valid');
+          const data = await res.json();
+          return Array.isArray(data) ? data : [];
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }
+
+      function buildTrackFromLrclib(item, overrides = {}) {
+        const dur = Number(overrides.duration || item.duration) || 180;
+        let lines = [];
+        let synced = false;
+        let instrumentalOnly = false;
+
+        if (item && item.syncedLyrics) {
+          lines = parseSyncedLRC(item.syncedLyrics, dur);
+          synced = lines.length > 0;
+        }
+        if (!lines.length && item && item.plainLyrics) {
+          lines = parsePlainLyrics(item.plainLyrics, dur);
+          synced = false;
+        }
+        if (!lines.length && item && item.instrumental) {
+          lines = [{ time: 0, text: '♪', instrumental: true }];
+          instrumentalOnly = true;
+        }
+        if (!lines.length) {
+          lines = [{ time: 0, text: 'Lirik belum tersedia di internet untuk lagu ini.' }];
+        }
+
+        return {
+          title: overrides.title || item.trackName || item.name || 'Lagu Tanpa Judul',
+          artist: overrides.artist || item.artistName || 'Artis Tidak Diketahui',
+          album: overrides.album || item.albumName || '',
+          duration: dur,
+          source: overrides.source || 'lrclib',
+          coverUrl: overrides.coverUrl || '',
+          synced,
+          instrumentalOnly,
+          lines
+        };
+      }
+
+      async function handleSearchSubmit(query) {
+        const q = query.trim();
+        if (!q) return;
+        dom.searchStatus.classList.remove('hidden');
+        dom.searchStatus.innerHTML = `<span class="text-sky-300">Mencari lirik "${escapeHtml(q)}" di internet...</span>`;
+        dom.searchResults.innerHTML = '';
+
+        try {
+          const results = await searchLyricsOnline(q);
+          if (!results.length) {
+            dom.searchStatus.textContent = 'Lirik tidak ditemukan. Coba tulis judul + nama penyanyi.';
+            return;
+          }
+          // Prioritaskan hasil yang memiliki syncedLyrics
+          results.sort((a, b) => (b.syncedLyrics ? 1 : 0) - (a.syncedLyrics ? 1 : 0));
+          dom.searchStatus.textContent = `Ditemukan ${results.length} hasil. Pilih lagu di bawah:`;
+
+          results.slice(0, 12).forEach(item => {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'w-full text-left p-3 rounded-2xl bg-white/[0.045] hover:bg-sky-400/15 border border-white/10 hover:border-sky-300/30 transition flex items-center justify-between gap-3 active:scale-[0.99]';
+
+            const badge = item.syncedLyrics
+              ? `<span class="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-300 text-[10px] font-medium shrink-0">Sinkron</span>`
+              : item.plainLyrics
+                ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 text-[10px] font-medium shrink-0">Teks</span>`
+                : `<span class="px-2 py-0.5 rounded-full bg-slate-500/25 text-slate-300 text-[10px] font-medium shrink-0">Instrumen</span>`;
+
+            card.innerHTML = `
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-white truncate">${escapeHtml(item.trackName || item.name || 'Tanpa Judul')}</p>
+                <p class="text-[11px] text-slate-400 truncate">${escapeHtml(item.artistName || 'Tidak Diketahui')} ${item.albumName ? '• ' + escapeHtml(item.albumName) : ''}</p>
+              </div>
+              <div class="flex flex-col items-end gap-1 shrink-0">
+                ${badge}
+                <span class="text-[10px] text-slate-400 tabular-nums">${formatTime(item.duration || 0)}</span>
+              </div>
+            `;
+
+            card.addEventListener('click', () => {
+              stopLocalAudio();
+              stopDemoSynthIfNeeded(false);
+              const built = buildTrackFromLrclib(item, { source: 'lrclib' });
+              loadTrack(built, 0, true);
+              setStatus(`Lirik internet: ${built.title}`, built.synced ? 'emerald' : 'amber', false);
+              closeModal(dom.modalSearch);
+              dom.hintBar.classList.add('hidden');
+              showToast(`Memutar animasi lirik "${built.title}"`, 'success');
+            });
+
+            dom.searchResults.appendChild(card);
+          });
+        } catch (err) {
+          dom.searchStatus.textContent = err.name === 'AbortError'
+            ? 'Koneksi timeout. Periksa jaringan internet lalu coba lagi.'
+            : 'Gagal memuat dari internet. Pastikan koneksi aktif lalu coba lagi.';
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, ch => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;'
+        }[ch]));
+      }
+
+      /* -------------------------------------------------------------------
+         7. PEMUTAR FILE AUDIO LOKAL (AUTO-DETEKSI DARI NAMA FILE)
+         ------------------------------------------------------------------- */
+      function stopLocalAudio() {
+        if (state.localAudioEl) {
+          try {
+            state.localAudioEl.pause();
+            state.localAudioEl.src = '';
+          } catch (err) { /* abaikan */ }
+          state.localAudioEl = null;
+        }
+        if (state.localObjectUrl) {
+          try { URL.revokeObjectURL(state.localObjectUrl); } catch (err) { /* abaikan */ }
+          state.localObjectUrl = null;
+        }
+      }
+
+      async function handleLocalAudioFile(file) {
+        if (!file) return;
+        stopLocalAudio();
+        stopDemoSynthIfNeeded(false);
+        const meta = cleanFilenameToQuery(file.name);
+        const url = URL.createObjectURL(file);
+        state.localObjectUrl = url;
+
+        const audio = new Audio(url);
+        audio.preload = 'metadata';
+        audio.loop = state.isLooping;
+        state.localAudioEl = audio;
+
+        setStatus(`Mencari lirik "${meta.title}"...`, 'sky', true);
+        showToast(`Memuat file audio: ${meta.title}`, 'info');
+
+        // Tunggu durasi file terbaca (maksimal 2 detik)
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 2000);
+          audio.addEventListener('loadedmetadata', () => {
+            clearTimeout(timer);
+            resolve();
+          }, { once: true });
+          audio.addEventListener('error', () => {
+            clearTimeout(timer);
+            resolve();
+          }, { once: true });
+        });
+
+        const fileDuration = Number.isFinite(audio.duration) && audio.duration > 3 ? audio.duration : 180;
+        let matchedTrack = null;
+
+        try {
+          const results = await searchLyricsOnline(meta.query);
+          if (results.length) {
+            // Pilih yang paling mendekati durasi file dan punya syncedLyrics
+            results.sort((a, b) => {
+              const scoreA = (a.syncedLyrics ? 100 : 0) - Math.abs((a.duration || fileDuration) - fileDuration);
+              const scoreB = (b.syncedLyrics ? 100 : 0) - Math.abs((b.duration || fileDuration) - fileDuration);
+              return scoreB - scoreA;
+            });
+            matchedTrack = buildTrackFromLrclib(results[0], {
+              title: meta.title,
+              artist: meta.artist,
+              duration: fileDuration,
+              source: 'local'
+            });
+          }
+        } catch (err) {
+          // Fallback bila offline
+        }
+
+        if (!matchedTrack) {
+          matchedTrack = {
+            title: meta.title,
+            artist: meta.artist,
+            album: 'File Audio Lokal',
+            duration: fileDuration,
+            source: 'local',
+            synced: false,
+            coverUrl: '',
+            lines: [
+              { time: 0, text: '♪', instrumental: true },
+              { time: 4, text: 'Lirik otomatis tidak ditemukan di internet.' },
+              { time: 9, text: 'Klik tombol "Cari Lagu" untuk mencari manual.' }
+            ]
+          };
+          showToast('Audio lokal diputar — lirik belum ditemukan.', 'warn');
+        } else {
+          showToast(`Lirik ditemukan untuk "${meta.title}"!`, 'success');
+        }
+
+        loadTrack(matchedTrack, 0, true);
+        setStatus(`File Lokal: ${matchedTrack.title}`, matchedTrack.synced ? 'emerald' : 'amber', false);
+        closeModal(dom.modalSource);
+        dom.hintBar.classList.add('hidden');
+      }
+
+      /* -------------------------------------------------------------------
+         8. DETEKSI PERANGKAT & SINKRONISASI SPOTIFY LIVE (OPSIONAL)
+         ------------------------------------------------------------------- */
+      async function fetchSpotifyCurrentTrack() {
+        if (!state.spotifyToken) return null;
+        try {
+          const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
+            headers: { Authorization: `Bearer ${state.spotifyToken}` }
+          });
+          if (res.status === 204) {
+            return { playingNothing: true };
+          }
+          if (res.status === 401) {
+            throw new Error('TOKEN_EXPIRED');
+          }
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (!data || !data.item) return { playingNothing: true };
+          return {
+            id: data.item.id,
+            title: data.item.name,
+            artist: (data.item.artists || []).map(a => a.name).join(', '),
+            album: data.item.album?.name || '',
+            duration: (data.item.duration_ms || 180000) / 1000,
+            progress: (data.progress_ms || 0) / 1000,
+            isPlaying: Boolean(data.is_playing),
+            coverUrl: data.item.album?.images?.[1]?.url || data.item.album?.images?.[0]?.url || ''
+          };
+        } catch (err) {
+          throw err;
+        }
+      }
+
+      async function syncWithSpotify(forceNotice = false) {
+        if (!state.spotifyToken) return false;
+        try {
+          const sp = await fetchSpotifyCurrentTrack();
+          if (!sp) return false;
+          if (sp.playingNothing) {
+            setStatus('Spotify aktif — belum ada lagu diputar', 'amber', false);
+            if (forceNotice) showToast('Buka & putar lagu di Spotify kamu.', 'info');
+            return true;
+          }
+
+          if (sp.id !== state.spotifyTrackId) {
+            state.spotifyTrackId = sp.id;
+            stopLocalAudio();
+            stopDemoSynthIfNeeded(false);
+            setStatus(`Spotify: mencari lirik "${sp.title}"...`, 'sky', true);
+            const results = await searchLyricsOnline(`${sp.artist} ${sp.title}`);
+            let trackObj;
+            if (results.length) {
+              results.sort((a, b) => (b.syncedLyrics ? 1 : 0) - (a.syncedLyrics ? 1 : 0));
+              trackObj = buildTrackFromLrclib(results[0], {
+                title: sp.title,
+                artist: sp.artist,
+                album: sp.album,
+                duration: sp.duration,
+                coverUrl: sp.coverUrl,
+                source: 'spotify'
+              });
+            } else {
+              trackObj = {
+                title: sp.title,
+                artist: sp.artist,
+                album: sp.album,
+                duration: sp.duration,
+                coverUrl: sp.coverUrl,
+                source: 'spotify',
+                synced: false,
+                lines: [{ time: 0, text: 'Lirik belum tersedia di LRCLIB untuk lagu Spotify ini.' }]
+              };
+            }
+            loadTrack(trackObj, sp.progress, sp.isPlaying);
+            showToast(`Terdeteksi di Spotify: ${sp.title}`, 'success');
+          } else {
+            // Selaraskan timestamp Spotify bila selisih > 1.8 detik
+            if (Math.abs(state.currentTime - sp.progress) > 1.8) {
+              state.currentTime = sp.progress;
+            }
+            if (state.isPlaying !== sp.isPlaying) {
+              setPlaying(sp.isPlaying);
+            }
+          }
+
+          setStatus(`Spotify Live: ${sp.title}`, 'emerald', false);
+          dom.spotifyNote.textContent = `Terhubung ke Spotify • ${sp.title}`;
+          dom.btnDisconnectSpotify.classList.remove('hidden');
+          dom.hintBar.classList.add('hidden');
+          return true;
+        } catch (err) {
+          if (err.message === 'TOKEN_EXPIRED') {
+            disconnectSpotify();
+            showToast('Token Spotify kedaluwarsa. Tempel token baru.', 'error');
+          } else if (forceNotice) {
+            showToast('Gagal menghubungi Spotify API.', 'error');
+          }
+          return false;
+        }
+      }
+
+      function startSpotifyPolling() {
+        clearInterval(state.spotifyPollTimer);
+        if (!state.spotifyToken) return;
+        state.spotifyPollTimer = setInterval(() => {
+          syncWithSpotify(false);
+        }, 5000);
+      }
+
+      function disconnectSpotify() {
+        state.spotifyToken = '';
+        state.spotifyTrackId = null;
+        clearInterval(state.spotifyPollTimer);
+        safeSetStorage('alunan_spotify_token', null);
+        dom.spotifyInput.value = '';
+        dom.spotifyNote.textContent = 'Belum terhubung. Token hanya disimpan di browser ini.';
+        dom.btnDisconnectSpotify.classList.add('hidden');
+      }
+
+      // Pemindaian awal perangkat saat pertama masuk web
+      async function detectDeviceMedia(showHintOnFallback = true) {
+        setStatus('Memindai pemutar media perangkat...', 'sky', true);
+
+        // 1. Cek query parameter URL ?q=... jika pengguna membuka lewat shortcut
+        const urlParams = new URLSearchParams(window.location.search);
+        const queryFromUrl = urlParams.get('q');
+        if (queryFromUrl) {
+          try {
+            const results = await searchLyricsOnline(queryFromUrl);
+            if (results.length) {
+              results.sort((a, b) => (b.syncedLyrics ? 1 : 0) - (a.syncedLyrics ? 1 : 0));
+              const track = buildTrackFromLrclib(results[0], { source: 'lrclib' });
+              loadTrack(track, 0, true);
+              setStatus(`Lirik internet: ${track.title}`, 'emerald', false);
+              return;
+            }
+          } catch (err) { /* lanjut fallback */ }
+        }
+
+        // 2. Cek apakah token Spotify Live sudah tersimpan
+        if (state.spotifyToken) {
+          const ok = await syncWithSpotify(false);
+          if (ok) {
+            startSpotifyPolling();
+            return;
+          }
+        }
+
+        // 3. Simulasi singkat pemeriksaan Media Session API browser
+        await new Promise(resolve => setTimeout(resolve, 1400));
+
+        // 4. Catatan jujur: browser membatasi akses metadata aplikasi lain
+        setStatus('Mode Demo • Deteksi otomatis dibatasi browser', 'sky', false);
+        if (showHintOnFallback) {
+          dom.hintBar.classList.remove('hidden');
+        }
+      }
+
+      /* -------------------------------------------------------------------
+         9. MUSIK AMBIENT LO-FI OPSIONAL (TONE.JS — MODE DEMO)
+         ------------------------------------------------------------------- */
+      async function toggleDemoSynth() {
+        if (!window.Tone) {
+          showToast('Mesin audio belum siap.', 'warn');
+          return;
+        }
+
+        if (!state.synthEnabled) {
+          try {
+            await Tone.start();
+            if (!state.synthInitialized) {
+              const reverb = new Tone.Reverb({ decay: 4.5, wet: 0.45 }).toDestination();
+              const pad = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'sine' },
+                envelope: { attack: 1.4, decay: 0.8, sustain: 0.6, release: 2.8 }
+              }).connect(reverb);
+              pad.volume.value = -16;
+
+              const chords = [
+                ['C4', 'E4', 'G4', 'B4', 'D5'],
+                ['A3', 'C4', 'E4', 'G4', 'B4'],
+                ['F3', 'A3', 'C4', 'E4', 'G4'],
+                ['G3', 'B3', 'D4', 'E4', 'A4']
+              ];
+              let step = 0;
+              const loop = new Tone.Loop(time => {
+                if (state.isPlaying && state.track.source === 'demo') {
+                  pad.triggerAttackRelease(chords[step % chords.length], '2m', time);
+                  step++;
+                }
+              }, '2m');
+
+              Tone.Transport.bpm.value = 68;
+              loop.start(0);
+              state.synthPad = pad;
+              state.synthLoop = loop;
+              state.synthInitialized = true;
+            }
+            state.synthEnabled = true;
+            if (state.isPlaying && state.track.source === 'demo') {
+              Tone.Transport.start();
+            }
+            dom.iconAudioOff.classList.add('hidden');
+            dom.iconAudioOn.classList.remove('hidden');
+            showToast('Musik ambient lembut dinyalakan.', 'success');
+          } catch (err) {
+            showToast('Tidak dapat memutar audio ambient.', 'error');
+          }
+        } else {
+          stopDemoSynthIfNeeded(true);
+        }
+      }
+
+      function stopDemoSynthIfNeeded(showNotice = false) {
+        state.synthEnabled = false;
+        dom.iconAudioOn.classList.add('hidden');
+        dom.iconAudioOff.classList.remove('hidden');
+        if (state.synthInitialized && window.Tone) {
+          try {
+            Tone.Transport.pause();
+          } catch (err) { /* abaikan */ }
+        }
+        if (showNotice) showToast('Musik ambient dimatikan.', 'info');
+      }
+
+      /* -------------------------------------------------------------------
+         10. LATAR BINTANG BERKEDIP (CANVAS 2D)
+         ------------------------------------------------------------------- */
+      function initStarfield() {
+        const canvas = dom.starsCanvas;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        let w = 0;
+        let h = 0;
+        let stars = [];
+
+        function resize() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          w = window.innerWidth;
+          h = window.innerHeight;
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const count = Math.min(95, Math.floor((w * h) / 14000));
+          stars = Array.from({ length: count }, () => ({
+            x: Math.random() * w,
+            y: Math.random() * (h * 0.88),
+            r: 0.6 + Math.random() * 1.4,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.5 + Math.random() * 1.4,
+            tint: Math.random() > 0.78 ? '254, 243, 199' : '224, 242, 254'
+          }));
+        }
+
+        function draw(ts) {
+          ctx.clearRect(0, 0, w, h);
+          const t = ts * 0.001;
+          for (const s of stars) {
+            const alpha = 0.18 + 0.52 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${s.tint}, ${alpha.toFixed(3)})`;
+            ctx.fill();
+          }
+          requestAnimationFrame(draw);
+        }
+
+        resize();
+        window.addEventListener('resize', resize);
+        requestAnimationFrame(draw);
+      }
+
+      /* -------------------------------------------------------------------
+         11. TEKSTUR PETA DUNIA PROSEDURAL (TANPA URL GAMBAR EKSTERNAL)
+         ------------------------------------------------------------------- */
+      // Poligon benua sederhana (lon: -180..180, lat: -90..90) termasuk kepulauan Indonesia
+      const CONTINENT_POLYGONS = [
+        // Amerika Utara
+        [[-168,66],[-155,70],[-130,70],[-112,68],[-96,62],[-82,63],[-76,55],[-60,52],[-55,47],[-68,44],[-76,35],[-81,25],[-84,29],[-96,29],[-97,22],[-88,21],[-84,10],[-79,8],[-88,13],[-96,16],[-106,22],[-112,30],[-118,34],[-125,49],[-138,59],[-154,60],[-165,58]],
+        // Greenland
+        [[-52,60],[-40,65],[-20,72],[-22,82],[-54,82],[-66,76],[-58,66]],
+        // Amerika Selatan
+        [[-79,9],[-70,12],[-60,6],[-50,1],[-35,-6],[-38,-14],[-41,-23],[-50,-32],[-58,-38],[-65,-46],[-68,-55],[-74,-52],[-73,-40],[-71,-20],[-81,-5],[-78,2]],
+        // Eropa
+        [[-9,37],[-9,43],[-2,48],[6,52],[10,58],[16,68],[28,70],[40,67],[54,60],[50,48],[38,45],[28,41],[22,38],[14,41],[6,43],[0,38]],
+        // Inggris & Irlandia
+        [[-6,50],[-1,51],[1,53],[-2,58],[-6,57]],
+        // Afrika
+        [[-17,15],[-12,24],[-6,35],[10,37],[22,32],[32,31],[42,13],[51,11],[43,-2],[40,-15],[33,-26],[25,-34],[18,-34],[14,-22],[12,-6],[4,5],[-8,5],[-15,10]],
+        // Madagaskar
+        [[44,-25],[47,-14],[50,-15],[48,-24]],
+        // Asia
+        [[28,41],[40,46],[46,56],[58,66],[80,72],[108,73],[138,70],[168,66],[172,58],[156,52],[142,52],[134,42],[126,38],[122,32],[120,24],[110,20],[108,12],[102,1],[98,10],[92,20],[80,8],[72,18],[64,25],[56,26],[46,29],[36,34],[32,36]],
+        // Jepang
+        [[130,32],[136,35],[141,38],[145,44],[141,42],[137,37]],
+        // Filipina
+        [[121,18],[124,14],[126,7],[122,8],[120,14]],
+        // Indonesia: Sumatra, Jawa, Kalimantan, Sulawesi, Papua
+        [[95,5],[101,1],[106,-5],[104,-6],[99,-1],[95,4]],
+        [[105,-6],[110,-7],[114,-8],[114,-9],[106,-7]],
+        [[109,1],[115,6],[119,2],[117,-3],[111,-3],[109,-1]],
+        [[119,1],[125,1],[123,-2],[121,-5],[119,-3]],
+        [[131,-2],[141,-2],[141,-8],[135,-5]],
+        // Australia
+        [[114,-22],[123,-17],[132,-12],[137,-15],[142,-11],[149,-20],[153,-28],[149,-37],[138,-35],[128,-32],[115,-34],[113,-26]],
+        // Selandia Baru
+        [[167,-46],[172,-42],[178,-37],[174,-35],[172,-40],[166,-45]],
+        // Antartika
+        [[-180,-74],[-120,-71],[-60,-65],[0,-70],[60,-68],[120,-67],[180,-74],[180,-90],[-180,-90]]
+      ];
+
+      // Titik lampu kota hangat (lon, lat) untuk kesan hidup di malam hari
+      const CITY_LIGHTS = [
+        [106.8, -6.2], [112.7, -7.2], [103.8, 1.3], [100.5, 13.7], [121.0, 14.6],
+        [139.7, 35.7], [126.9, 37.5], [121.5, 31.2], [114.2, 22.3], [77.2, 28.6],
+        [72.8, 19.1], [55.3, 25.2], [31.2, 30.0], [28.9, 41.0], [2.3, 48.8],
+        [-0.1, 51.5], [13.4, 52.5], [12.5, 41.9], [-3.7, 40.4], [-74.0, 40.7],
+        [-87.6, 41.8], [-118.2, 34.0], [-122.4, 37.7], [-99.1, 19.4], [-46.6, -23.5],
+        [-58.4, -34.6], [151.2, -33.9], [144.9, -37.8], [18.4, -33.9], [3.4, 6.5]
+      ];
+
+      function buildEarthTextureCanvas(width = 1024, height = 512) {
+        const c = document.createElement('canvas');
+        c.width = width;
+        c.height = height;
+        const ctx = c.getContext('2d');
+
+        // Gradasi lautan safir dalam
+        const oceanGrad = ctx.createLinearGradient(0, 0, 0, height);
+        oceanGrad.addColorStop(0, '#0c2344');
+        oceanGrad.addColorStop(0.28, '#0b1e3b');
+        oceanGrad.addColorStop(0.5, '#0a1933');
+        oceanGrad.addColorStop(0.75, '#0c2240');
+        oceanGrad.addColorStop(1, '#102b4f');
+        ctx.fillStyle = oceanGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Garis lintang & bujur halus ala globe modern
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.14)';
+        ctx.lineWidth = 1;
+        for (let lon = -180; lon <= 180; lon += 20) {
+          const x = ((lon + 180) / 360) * width;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+        }
+        for (let lat = -80; lat <= 80; lat += 20) {
+          const y = ((90 - lat) / 180) * height;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+        }
+
+        // Gambar daratan benua
+        const toXY = ([lon, lat]) => [((lon + 180) / 360) * width, ((90 - lat) / 180) * height];
+
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+        ctx.lineWidth = 1.6;
+        ctx.lineJoin = 'round';
+
+        for (const poly of CONTINENT_POLYGONS) {
+          ctx.beginPath();
+          poly.forEach((pt, idx) => {
+            const [x, y] = toXY(pt);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Cahaya kota hangat kecil-kecil
+        for (const [lon, lat] of CITY_LIGHTS) {
+          const [cx, cy] = toXY([lon, lat]);
+          const glow = ctx.createRadialGradient(cx, cy, 0.5, cx, cy, 7.5);
+          glow.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+          glow.addColorStop(0.35, 'rgba(251, 191, 36, 0.45)');
+          glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        return c;
+      }
+
+      function buildCloudTextureCanvas(width = 1024, height = 512) {
+        const c = document.createElement('canvas');
+        c.width = width;
+        c.height = height;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, width, height);
+
+        for (let i = 0; i < 65; i++) {
+          const x = Math.random() * width;
+          const y = 30 + Math.random() * (height - 60);
+          const rx = 26 + Math.random() * 68;
+          const ry = 8 + Math.random() * 20;
+          const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+          g.addColorStop(0, 'rgba(224, 242, 254, 0.16)');
+          g.addColorStop(1, 'rgba(224, 242, 254, 0)');
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(1, ry / rx);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        return c;
+      }
+
+      /* -------------------------------------------------------------------
+         12. SETENGAH GLOBE 3D BERPUTAR (THREE.JS + INTERAKSI DRAG)
+         ------------------------------------------------------------------- */
+      let globeDrag = { active: false, lastX: 0, velocity: 0 };
+
+      function setupGlobeDragEvents() {
+        const el = dom.horizonStage;
+        el.addEventListener('mousedown', e => {
+          globeDrag.active = true;
+          globeDrag.lastX = e.clientX;
+        });
+        window.addEventListener('mousemove', e => {
+          if (!globeDrag.active) return;
+          const dx = e.clientX - globeDrag.lastX;
+          globeDrag.lastX = e.clientX;
+          globeDrag.velocity = Math.max(-0.04, Math.min(0.04, dx * 0.0022));
+        });
+        window.addEventListener('mouseup', () => {
+          globeDrag.active = false;
+        });
+
+        el.addEventListener('touchstart', e => {
+          if (!e.touches.length) return;
+          globeDrag.active = true;
+          globeDrag.lastX = e.touches[0].clientX;
+        }, { passive: true });
+        el.addEventListener('touchmove', e => {
+          if (!globeDrag.active || !e.touches.length) return;
+          const dx = e.touches[0].clientX - globeDrag.lastX;
+          globeDrag.lastX = e.touches[0].clientX;
+          globeDrag.velocity = Math.max(-0.04, Math.min(0.04, dx * 0.0025));
+        }, { passive: true });
+        window.addEventListener('touchend', () => {
+          globeDrag.active = false;
+        });
+      }
+
+      function initHalfGlobe() {
+        setupGlobeDragEvents();
+
+        // Coba Three.js terlebih dahulu
+        try {
+          if (!window.THREE) throw new Error('Three.js tidak tersedia');
+
+          const canvas = dom.globeCanvas;
+          const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+          const scene = new THREE.Scene();
+          const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 100);
+
+          // Pencahayaan lembut agar bentuk bola terasa nyata
+          const ambient = new THREE.AmbientLight(0xdbeafe, 0.72);
+          scene.add(ambient);
+          const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.35);
+          rimLight.position.set(3.5, 4.0, 2.5);
+          scene.add(rimLight);
+          const warmLight = new THREE.DirectionalLight(0xfde68a, 0.42);
+          warmLight.position.set(-4.0, 1.5, 2.0);
+          scene.add(warmLight);
+
+          // Grup miring alami bumi (sumbu putar tetap rapi di tengah layar)
+          const tiltGroup = new THREE.Group();
+          tiltGroup.rotation.z = 0.14;
+          scene.add(tiltGroup);
+
+          // Bola bumi utama dengan tekstur prosedural
+          const earthTex = new THREE.CanvasTexture(buildEarthTextureCanvas(1024, 512));
+          const earthGeo = new THREE.SphereGeometry(1, 64, 48);
+          const earthMat = new THREE.MeshPhongMaterial({
+            map: earthTex,
+            emissive: new THREE.Color(0x0c2d57),
+            emissiveIntensity: 0.42,
+            shininess: 18,
+            specular: new THREE.Color(0x38bdf8)
+          });
+          const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+          // Arahkan kamera awal menghadap Asia Tenggara / Indonesia
+          earthMesh.rotation.y = -Math.PI * 0.92;
+          tiltGroup.add(earthMesh);
+
+          // Lapisan awan tipis transparan
+          const cloudTex = new THREE.CanvasTexture(buildCloudTextureCanvas(1024, 512));
+          const cloudGeo = new THREE.SphereGeometry(1.028, 48, 32);
+          const cloudMat = new THREE.MeshBasicMaterial({
+            map: cloudTex,
+            transparent: true,
+            opacity: 0.55,
+            depthWrite: false
+          });
+          const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+          tiltGroup.add(cloudMesh);
+
+          // Halo atmosfer Fresnel bercahaya biru langit di tepi globe
+          const haloGeo = new THREE.SphereGeometry(1.11, 48, 32);
+          const haloMat = new THREE.ShaderMaterial({
+            uniforms: {
+              glowColor: { value: new THREE.Color(0x7dd3fc) }
+            },
+            vertexShader: `
+              varying vec3 vNormal;
+              void main() {
+                vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+              }
+            `,
+            fragmentShader: `
+              uniform vec3 glowColor;
+              varying vec3 vNormal;
+              void main() {
+                float intensity = pow(0.68 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.2);
+                gl_FragColor = vec4(glowColor, clamp(intensity * 0.92, 0.0, 0.85));
+              }
+            `,
+            blending: THREE.AdditiveBlending,
+            side: THREE.BackSide,
+            transparent: true,
+            depthWrite: false
+          });
+          const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+          scene.add(haloMesh);
+
+          // Sesuaikan kamera agar ekuator selalu menempel tepat di tepi bawah layar (setengah globe!)
+          function resize() {
+            const rect = dom.horizonStage.getBoundingClientRect();
+            const w = Math.max(100, rect.width);
+            const h = Math.max(100, rect.height);
+            renderer.setSize(w, h, false);
+            const aspect = w / h;
+            camera.aspect = aspect;
+
+            // Sisakan ruang vertikal di atas kutub utara agar pesawat kertas melintas bebas
+            const targetVertSpan = 1.48;
+            const minHorizHalf = 1.38;
+            const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+            const distH = (targetVertSpan / 2) / tanHalf;
+            const distW = minHorizHalf / (tanHalf * aspect);
+            const d = Math.max(distH, distW);
+
+            camera.position.set(0, d * tanHalf - 0.03, d);
+            camera.lookAt(0, d * tanHalf - 0.03, 0);
+            camera.updateProjectionMatrix();
+
+            // Simpan radius visual globe dalam piksel untuk sinkronisasi jalur pesawat kertas
+            state.globeRadiusPx = (1.0 / (2 * d * tanHalf)) * h;
+          }
+
+          resize();
+          window.addEventListener('resize', resize);
+
+          function animate() {
+            requestAnimationFrame(animate);
+            const autoSpeed = state.isPlaying ? 0.0024 : 0.0009;
+            earthMesh.rotation.y += autoSpeed + globeDrag.velocity;
+            cloudMesh.rotation.y += (autoSpeed * 1.35) + globeDrag.velocity * 1.1;
+            if (!globeDrag.active) {
+              globeDrag.velocity *= 0.93;
+            }
+            renderer.render(scene, camera);
+          }
+
+          animate();
+        } catch (err) {
+          // Aktifkan fallback 2D Canvas setengah globe jika WebGL gagal
+          dom.globeCanvas.classList.add('hidden');
+          dom.globeFallback.classList.remove('hidden');
+          initHalfGlobe2DFallback();
+        }
+      }
+
+      // Fallback 2D Orthographic setengah globe agar animasi selalu tampil cantik
+      function initHalfGlobe2DFallback() {
+        const canvas = dom.globeFallback;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        let w = 0;
+        let h = 0;
+        let rot = 1.8;
+
+        function resize() {
+          const rect = dom.horizonStage.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          w = Math.max(100, rect.width);
+          h = Math.max(100, rect.height);
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          state.globeRadiusPx = Math.min(h * 0.68, w * 0.36);
+        }
+
+        function project(lonDeg, latDeg, R, cx, cy) {
+          const lon = ((lonDeg * Math.PI) / 180) + rot;
+          const lat = (latDeg * Math.PI) / 180;
+          const x = cx + R * Math.cos(lat) * Math.sin(lon);
+          const y = cy - R * Math.sin(lat);
+          const z = Math.cos(lat) * Math.cos(lon);
+          return { x, y, z };
+        }
+
+        function draw() {
+          requestAnimationFrame(draw);
+          ctx.clearRect(0, 0, w, h);
+          const R = state.globeRadiusPx;
+          const cx = w / 2;
+          const cy = h + 2; // Ekuator pas di dasar layar = setengah globe!
+
+          // Halo atmosfer
+          const halo = ctx.createRadialGradient(cx, cy, R * 0.85, cx, cy, R * 1.24);
+          halo.addColorStop(0, 'rgba(125, 211, 252, 0.34)');
+          halo.addColorStop(1, 'rgba(125, 211, 252, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(cx, cy, R * 1.24, Math.PI, 0);
+          ctx.fill();
+
+          // Badan bola bumi
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, Math.PI, 0);
+          ctx.clip();
+
+          const bg = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.65, R * 0.1, cx, cy, R * 1.05);
+          bg.addColorStop(0, '#1e4e79');
+          bg.addColorStop(0.55, '#0c2344');
+          bg.addColorStop(1, '#071226');
+          ctx.fillStyle = bg;
+          ctx.fillRect(cx - R, cy - R, R * 2, R + 4);
+
+          // Garis bujur berputar
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.16)';
+          ctx.lineWidth = 1;
+          for (let lon = -180; lon < 180; lon += 30) {
+            ctx.beginPath();
+            let started = false;
+            for (let lat = 0; lat <= 90; lat += 6) {
+              const p = project(lon, lat, R, cx, cy);
+              if (p.z >= 0) {
+                if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+                else ctx.lineTo(p.x, p.y);
+              }
+            }
+            ctx.stroke();
+          }
+
+          // Garis lintang
+          for (let lat = 20; lat <= 80; lat += 20) {
+            ctx.beginPath();
+            let started = false;
+            for (let lon = -180; lon <= 180; lon += 8) {
+              const p = project(lon, lat, R, cx, cy);
+              if (p.z >= 0) {
+                if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+                else ctx.lineTo(p.x, p.y);
+              } else {
+                started = false;
+              }
+            }
+            ctx.stroke();
+          }
+
+          // Benua sederhana
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.6)';
+          ctx.lineWidth = 1.2;
+          for (const poly of CONTINENT_POLYGONS) {
+            ctx.beginPath();
+            let visibleAny = false;
+            poly.forEach((pt, idx) => {
+              const p = project(pt[0], pt[1], R, cx, cy);
+              if (p.z > -0.1) visibleAny = true;
+              if (idx === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            });
+            ctx.closePath();
+            if (visibleAny) {
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
+
+          ctx.restore();
+
+          // Tepi rim terang
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, Math.PI, 0);
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          rot += (state.isPlaying ? 0.004 : 0.0014) + globeDrag.velocity;
+          if (!globeDrag.active) globeDrag.velocity *= 0.93;
+        }
+
+        resize();
+        window.addEventListener('resize', resize);
+        requestAnimationFrame(draw);
+      }
+
+      /* -------------------------------------------------------------------
+         13. ANIMASI LOOPING PESAWAT KERTAS TERBANG + JEJAK ANGIN
+         ------------------------------------------------------------------- */
+      function initPaperPlaneLoop() {
+        const plane = dom.paperPlaneEl;
+        const canvas = dom.trailCanvas;
+        const ctx = canvas.getContext('2d');
+        if (!ctx || !plane) return;
+
+        let w = 0;
+        let h = 0;
+        let progress = 0.08;
+        let lastTs = performance.now();
+        let trail = [];
+
+        function resize() {
+          const rect = dom.horizonStage.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          w = Math.max(100, rect.width);
+          h = Math.max(100, rect.height);
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        // Hitung posisi melengkung lembut menyusuri atas kutub utara setengah globe
+        function getPlanePosition(u) {
+          const padX = Math.max(70, w * 0.08);
+          const x = -padX + u * (w + padX * 2);
+          // Tinggi puncak tepat di atas bola globe agar tak pernah tertabrak
+          const apexY = Math.max(24, h - state.globeRadiusPx - 36);
+          const arcDip = Math.min(62, Math.max(26, state.globeRadiusPx * 0.36));
+          const norm = (u - 0.5) * 2;
+          const bob = Math.sin(u * Math.PI * 3.0) * 6;
+          const y = apexY + norm * norm * arcDip + bob;
+          return { x, y };
+        }
+
+        function animate(ts) {
+          requestAnimationFrame(animate);
+          const dt = Math.min(0.08, Math.max(0, (ts - lastTs) / 1000));
+          lastTs = ts;
+
+          const speed = state.isPlaying ? 0.115 : 0.055;
+          const prev = progress;
+          progress = (progress + dt * speed) % 1;
+          if (progress < prev) {
+            trail = [];
+          }
+
+          const p = getPlanePosition(progress);
+          const pNext = getPlanePosition(Math.min(1, progress + 0.004));
+          const angleDeg = (Math.atan2(pNext.y - p.y, pNext.x - p.x) * 180) / Math.PI;
+
+          // Transisi halus saat masuk & keluar tepi layar
+          let opacity = 1;
+          if (progress < 0.07) opacity = progress / 0.07;
+          else if (progress > 0.93) opacity = (1 - progress) / 0.07;
+
+          // Goyangan sayap lembut agar terasa melayang di udara
+          const bankScale = 0.94 + Math.sin(ts * 0.0038) * 0.06;
+          const planeW = plane.getBoundingClientRect().width || 48;
+          const planeH = plane.getBoundingClientRect().height || 32;
+
+          plane.style.transform = `translate3d(${(p.x - planeW / 2).toFixed(1)}px, ${(p.y - planeH / 2).toFixed(1)}px, 0) rotate(${angleDeg.toFixed(1)}deg) scaleY(${bankScale.toFixed(3)})`;
+          plane.style.opacity = opacity.toFixed(3);
+
+          // Simpan titik ekor untuk jejak garis putus-putus berkilau
+          const rad = (angleDeg * Math.PI) / 180;
+          const tailX = p.x - Math.cos(rad) * (planeW * 0.44);
+          const tailY = p.y - Math.sin(rad) * (planeW * 0.44);
+          trail.push({ x: tailX, y: tailY, alpha: 1 });
+          if (trail.length > 52) trail.shift();
+
+          ctx.clearRect(0, 0, w, h);
+
+          // Gambar jalur lintasan samar berbentuk lengkungan abadi di belakang
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i <= 40; i++) {
+            const pt = getPlanePosition(i / 40);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.setLineDash([4, 9]);
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.11)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+
+          // Gambar jejak angin halus tepat di belakang pesawat kertas
+          if (trail.length > 2) {
+            for (let i = 1; i < trail.length; i++) {
+              const t0 = trail[i - 1];
+              const t1 = trail[i];
+              const ratio = i / trail.length;
+              ctx.beginPath();
+              ctx.moveTo(t0.x, t0.y);
+              ctx.lineTo(t1.x, t1.y);
+              ctx.strokeStyle = `rgba(224, 242, 254, ${(ratio * 0.55 * opacity).toFixed(3)})`;
+              ctx.lineWidth = Math.max(0.6, ratio * 2.2);
+              ctx.setLineDash(i % 2 === 0 ? [5, 5] : []);
+              ctx.stroke();
+            }
+            ctx.setLineDash([]);
+          }
+        }
+
+        resize();
+        window.addEventListener('resize', resize);
+        requestAnimationFrame(animate);
+      }
+
+      /* -------------------------------------------------------------------
+         14. MODAL & EVENT HANDLERS
+         ------------------------------------------------------------------- */
+      function openModal(el) {
+        el.classList.remove('hidden');
+      }
+      function closeModal(el) {
+        el.classList.add('hidden');
+      }
+
+      function bindEvents() {
+        // Tombol Play / Pause
+        dom.btnPlayPause.addEventListener('click', () => setPlaying(!state.isPlaying));
+        dom.btnRewind.addEventListener('click', () => seekTo(state.currentTime - 5));
+        dom.btnForward.addEventListener('click', () => seekTo(state.currentTime + 5));
+
+        // Scrubber waktu
+        dom.scrubber.addEventListener('input', e => {
+          seekTo(parseFloat(e.target.value) || 0);
+        });
+
+        // Toggle ulang lagu
+        dom.btnLoop.addEventListener('click', () => {
+          state.isLooping = !state.isLooping;
+          if (state.localAudioEl) state.localAudioEl.loop = state.isLooping;
+          dom.btnLoop.className = state.isLooping
+            ? 'p-1.5 px-2.5 rounded-lg bg-sky-400/15 text-sky-300 border border-sky-300/20 text-[10px] font-medium flex items-center gap-1 transition active:scale-95'
+            : 'p-1.5 px-2.5 rounded-lg bg-white/5 text-slate-400 border border-white/10 text-[10px] font-medium flex items-center gap-1 transition active:scale-95';
+          showToast(state.isLooping ? 'Mode ulang aktif.' : 'Mode ulang dimatikan.', 'info');
+        });
+
+        // Geser offset sinkronisasi lirik
+        dom.btnOffsetMinus.addEventListener('click', () => {
+          state.syncOffset = Number((state.syncOffset - 0.5).toFixed(1));
+          dom.offsetLabel.textContent = `${state.syncOffset > 0 ? '+' : ''}${state.syncOffset.toFixed(1)}d`;
+          updateActiveLyric(true);
+        });
+        dom.btnOffsetPlus.addEventListener('click', () => {
+          state.syncOffset = Number((state.syncOffset + 0.5).toFixed(1));
+          dom.offsetLabel.textContent = `${state.syncOffset > 0 ? '+' : ''}${state.syncOffset.toFixed(1)}d`;
+          updateActiveLyric(true);
+        });
+
+        // Deteksi scroll manual pada area lirik
+        const onUserScrollLyrics = () => {
+          state.autoFollow = false;
+          dom.btnResumeFollow.classList.remove('hidden');
+          clearTimeout(state.followTimeoutId);
+          state.followTimeoutId = setTimeout(() => {
+            state.autoFollow = true;
+            dom.btnResumeFollow.classList.add('hidden');
+            updateActiveLyric(false);
+          }, 4200);
+        };
+        dom.lyricsViewport.addEventListener('wheel', onUserScrollLyrics, { passive: true });
+        dom.lyricsViewport.addEventListener('touchmove', onUserScrollLyrics, { passive: true });
+
+        dom.btnResumeFollow.addEventListener('click', () => {
+          state.autoFollow = true;
+          dom.btnResumeFollow.classList.add('hidden');
+          updateActiveLyric(false);
+        });
+
+        // Toggle musik ambient Mode Demo
+        dom.btnSynth.addEventListener('click', toggleDemoSynth);
+
+        // Salin seluruh teks lirik menggunakan execCommand agar aman di dalam iframe
+        dom.btnCopyLyrics.addEventListener('click', () => {
+          const text = state.track.lines
+            .filter(l => !l.instrumental)
+            .map(l => l.text)
+            .join('\n');
+          if (!text) return;
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = `${state.track.title} — ${state.track.artist}\n\n${text}`;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('Lirik berhasil disalin!', 'success');
+          } catch (err) {
+            showToast('Tidak dapat menyalin lirik.', 'error');
+          }
+        });
+
+        // Buka / tutup modal Pencarian
+        document.getElementById('btn-open-search').addEventListener('click', () => {
+          openModal(dom.modalSearch);
+          setTimeout(() => dom.searchInput.focus(), 100);
+        });
+        document.getElementById('btn-close-search').addEventListener('click', () => closeModal(dom.modalSearch));
+        dom.modalSearch.addEventListener('click', e => {
+          if (e.target === dom.modalSearch) closeModal(dom.modalSearch);
+        });
+
+        dom.searchForm.addEventListener('submit', e => {
+          e.preventDefault();
+          handleSearchSubmit(dom.searchInput.value);
+        });
+
+        document.querySelectorAll('.quick-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const q = btn.getAttribute('data-quick') || '';
+            dom.searchInput.value = q;
+            handleSearchSubmit(q);
+          });
+        });
+
+        // Buka / tutup modal Sumber Perangkat
+        const openSource = () => {
+          dom.spotifyInput.value = state.spotifyToken;
+          if (state.spotifyToken) {
+            dom.btnDisconnectSpotify.classList.remove('hidden');
+          }
+          openModal(dom.modalSource);
+        };
+        document.getElementById('btn-open-source').addEventListener('click', openSource);
+        dom.statusPill.addEventListener('click', openSource);
+        document.getElementById('btn-close-source').addEventListener('click', () => closeModal(dom.modalSource));
+        dom.modalSource.addEventListener('click', e => {
+          if (e.target === dom.modalSource) closeModal(dom.modalSource);
+        });
+
+        // Banner hint singkat
+        document.getElementById('hint-btn-search').addEventListener('click', () => {
+          openModal(dom.modalSearch);
+          setTimeout(() => dom.searchInput.focus(), 100);
+        });
+        document.getElementById('hint-btn-file').addEventListener('click', () => dom.localFileInput.click());
+        document.getElementById('hint-btn-close').addEventListener('click', () => dom.hintBar.classList.add('hidden'));
+
+        // File audio lokal
+        document.getElementById('btn-pick-local-audio').addEventListener('click', () => dom.localFileInput.click());
+        dom.localFileInput.addEventListener('change', e => {
+          const file = e.target.files && e.target.files[0];
+          if (file) handleLocalAudioFile(file);
+          e.target.value = '';
+        });
+
+        // Hubungkan / putuskan Spotify
+        document.getElementById('btn-connect-spotify').addEventListener('click', async () => {
+          const token = dom.spotifyInput.value.trim();
+          if (!token) {
+            showToast('Tempel Spotify Access Token terlebih dahulu.', 'warn');
+            return;
+          }
+          state.spotifyToken = token;
+          safeSetStorage('alunan_spotify_token', token);
+          showToast('Memeriksa lagu di Spotify...', 'info');
+          const ok = await syncWithSpotify(true);
+          if (ok) {
+            startSpotifyPolling();
+            closeModal(dom.modalSource);
+          }
+        });
+        dom.btnDisconnectSpotify.addEventListener('click', () => {
+          disconnectSpotify();
+          setStatus('Mode Demo • Spotify diputuskan', 'sky', false);
+          showToast('Koneksi Spotify diputuskan.', 'info');
+        });
+
+        // Pindai ulang & Mode Demo
+        document.getElementById('btn-rescan-device').addEventListener('click', () => {
+          closeModal(dom.modalSource);
+          detectDeviceMedia(true);
+        });
+        document.getElementById('btn-load-demo').addEventListener('click', () => {
+          stopLocalAudio();
+          loadTrack(DEMO_TRACK, 0, true);
+          setStatus('Mode Demo • Pesawat Kertas di Atas Bumi', 'sky', false);
+          closeModal(dom.modalSource);
+          showToast('Kembali ke Mode Demo.', 'info');
+        });
+
+        // Shortcut keyboard praktis
+        window.addEventListener('keydown', e => {
+          const activeTag = document.activeElement?.tagName;
+          if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+            if (e.key === 'Escape') {
+              closeModal(dom.modalSearch);
+              closeModal(dom.modalSource);
+            }
+            return;
+          }
+          if (e.code === 'Space') {
+            e.preventDefault();
+            setPlaying(!state.isPlaying);
+          } else if (e.key === 'ArrowLeft') {
+            seekTo(state.currentTime - 5);
+          } else if (e.key === 'ArrowRight') {
+            seekTo(state.currentTime + 5);
+          } else if (e.key === '/') {
+            e.preventDefault();
+            openModal(dom.modalSearch);
+            setTimeout(() => dom.searchInput.focus(), 80);
+          } else if (e.key === 'Escape') {
+            closeModal(dom.modalSearch);
+            closeModal(dom.modalSource);
+          }
+        });
+      }
+
+      /* -------------------------------------------------------------------
+         15. INISIALISASI SAAT WINDOW SELESAI DIMUAT
+         ------------------------------------------------------------------- */
+      window.addEventListener('load', () => {
+        bindEvents();
+        loadTrack(DEMO_TRACK, 0, true);
+        initStarfield();
+        initHalfGlobe();
+        initPaperPlaneLoop();
+        requestAnimationFrame(tickPlayback);
+        detectDeviceMedia(true);
+      });
+    })();
+  </script>
+</body>
+</html>
